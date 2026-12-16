@@ -43,7 +43,14 @@ namespace BH.Engine.Test.CodeCompliance.Checks
                 return null;
 
             Error error = Test.CodeCompliance.Query.HasValidCopyright(node.GetLeadingTrivia(), DateTime.Now.Year).Information.FirstOrDefault() as Error;
-            
+
+            if (error != null && DateTime.Now.Month == 12)
+            {
+                //Next year is fine if check is run in december
+                //This is to allow upticking of copyright headers in december after beta release is done
+                error = Test.CodeCompliance.Query.HasValidCopyright(node.GetLeadingTrivia(), DateTime.Now.Year + 1).Information.FirstOrDefault() as Error;
+            }
+
             if (error != null)
                 return error.Location.Line.ToSpan(node.GetLeadingTrivia().ToString());
 
