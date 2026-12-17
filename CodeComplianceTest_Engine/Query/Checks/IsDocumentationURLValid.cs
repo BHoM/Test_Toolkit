@@ -32,9 +32,7 @@ using System.Threading.Tasks;
 
 using BH.oM.Test;
 
-using System.Net;
 using System.Net.Http;
-using System.Net.Sockets;
 
 namespace BH.Engine.Test.CodeCompliance.Checks
 {
@@ -74,84 +72,25 @@ namespace BH.Engine.Test.CodeCompliance.Checks
         }
 
         /***************************************************/
-        /**** Internal Methods                          ****/
-        /***************************************************/
-
-        //Fail only when the response shows the link is wrong. Anything else, including a site refusing automated requests, could not be verified and is a warning
-        internal static DescribedSpan UrlResult(HttpStatusCode statusCode, string reasonPhrase)
-        {
-            int code = (int)statusCode;
-            if (code >= 200 && code <= 299)
-                return null;
-
-            string status = $"{code} {reasonPhrase}".TrimEnd();
-
-            if (statusCode == HttpStatusCode.NotFound || statusCode == HttpStatusCode.Gone)
-                return Dead($"the server returned {status}");
-
-            if (code == 401 || code == 403 || code == 429 || code == 451)
-                return Unverified($"the site refused the request ({status})");
-
-            return Unverified($"the site returned {status}");
-        }
-
-        /***************************************************/
-
-        internal static DescribedSpan UrlResult(Exception exception, TimeSpan timeout)
-        {
-            if (exception is TaskCanceledException)
-                return Unverified($"the site did not answer within {timeout.TotalSeconds} seconds");
-
-            Exception cause = exception.InnerException ?? exception;
-
-            //Only a failed request means the link could not be verified. Any other fault still fails the check, as it always has
-            if (!(exception is HttpRequestException))
-                return Dead($"the request could not be made ({cause.GetType().Name}: {cause.Message})");
-
-            for (Exception inner = exception; inner != null; inner = inner.InnerException)
-            {
-                SocketException socketException = inner as SocketException;
-                if (socketException != null && socketException.SocketErrorCode == SocketError.HostNotFound)
-                    return Dead("the host name could not be found");
-            }
-
-            return Unverified($"the request failed ({cause.GetType().Name}: {cause.Message})");
-        }
-
-        /***************************************************/
         /**** Private Methods                           ****/
         /***************************************************/
 
         private static DescribedSpan UrlResult(string url)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-                return Dead("it is not an absolute http or https URL");
+                return new DescribedSpan { Message = "Documentation link does not link to a valid web resource: it is not an absolute http or https URL", Level = TestStatus.Error };
 
             try
             {
                 using (HttpResponseMessage response = m_UrlClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
                 {
-                    return UrlResult(response.StatusCode, response.ReasonPhrase);
+                    return response.StatusCode.DocumentationURLStatusResult(response.ReasonPhrase);
                 }
             }
             catch (Exception e)
             {
-                return UrlResult(e, m_UrlClient.Timeout);
+                return e.DocumentationURLExceptionResult(m_UrlClient.Timeout);
             }
-        }
-
-        /***************************************************/
-
-        private static DescribedSpan Dead(string reason)
-        {
-            return new DescribedSpan { Message = $"Documentation link does not link to a valid web resource: {reason}", Level = TestStatus.Error };
-        }
-
-        /***************************************************/
-
-        private static DescribedSpan Unverified(string reason)
-        {
-            return new DescribedSpan { Message = $"Documentation link could not be verified: {reason}. Check it in a browser", Level = TestStatus.Warning };
         }
 
         /***************************************************/
