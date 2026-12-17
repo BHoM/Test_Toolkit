@@ -89,7 +89,7 @@ namespace BH.Engine.Test.CodeCompliance.Checks
             if (statusCode == HttpStatusCode.NotFound || statusCode == HttpStatusCode.Gone)
                 return Dead($"the server returned {status}");
 
-            if (code == 401 || code == 403 || code == 407 || code == 429 || code == 451)
+            if (code == 401 || code == 403 || code == 429 || code == 451)
                 return Unverified($"the site refused the request ({status})");
 
             return Unverified($"the site returned {status}");
@@ -102,6 +102,12 @@ namespace BH.Engine.Test.CodeCompliance.Checks
             if (exception is TaskCanceledException)
                 return Unverified($"the site did not answer within {timeout.TotalSeconds} seconds");
 
+            Exception cause = exception.InnerException ?? exception;
+
+            //Only a failed request means the link could not be verified. Any other fault still fails the check, as it always has
+            if (!(exception is HttpRequestException))
+                return Dead($"the request could not be made ({cause.GetType().Name}: {cause.Message})");
+
             for (Exception inner = exception; inner != null; inner = inner.InnerException)
             {
                 SocketException socketException = inner as SocketException;
@@ -109,7 +115,6 @@ namespace BH.Engine.Test.CodeCompliance.Checks
                     return Dead("the host name could not be found");
             }
 
-            Exception cause = exception.InnerException ?? exception;
             return Unverified($"the request failed ({cause.GetType().Name}: {cause.Message})");
         }
 

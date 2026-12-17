@@ -263,6 +263,28 @@ namespace BH.Test.Engine.CodeCompliance
         /***************************************************/
 
         [Test]
+        [Description("Checks that a fault other than a failed request still fails the check, as it did before warnings were introduced.")]
+        public void UnexpectedExceptionFails()
+        {
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Checks.Query.UrlResult(new InvalidOperationException("Unexpected."), TimeSpan.FromSeconds(30));
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Error));
+            Assert.That(result.Message, Does.Contain("InvalidOperationException"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a proxy refusing the request is a warning that gives the status, without saying the site refused it.")]
+        public void ProxyAuthenticationIsAWarning()
+        {
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Checks.Query.UrlResult(HttpStatusCode.ProxyAuthenticationRequired, "Proxy Authentication Required");
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+            Assert.That(result.Message, Does.Contain("the site returned 407").And.Not.Contain("refused"));
+        }
+
+        /***************************************************/
+
+        [Test]
         [Description("Checks that a success status gives no result.")]
         public void SuccessStatusGivesNoResult()
         {
