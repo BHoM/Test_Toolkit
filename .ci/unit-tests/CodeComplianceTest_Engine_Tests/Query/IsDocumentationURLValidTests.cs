@@ -20,6 +20,7 @@
  * along with this code. If not, see <https://www.gnu.org/licenses/lgpl-3.0.html>.      
  */
 
+using BH.oM.Test;
 using BH.oM.Test.CodeCompliance;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -27,7 +28,9 @@ using NUnit.Framework;
 using System;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Threading.Tasks;
 
 namespace BH.Test.Engine.CodeCompliance
@@ -140,6 +143,155 @@ namespace BH.Test.Engine.CodeCompliance
             Assert.That(result, Is.Not.Null);
         }
 
+        [TestCase("gone", 410)]
+        [TestCase("redirect-missing", 404)]
+        [Description("Checks that a page the server reports as missing or gone, including at the end of a redirect, fails and gives the status in the message.")]
+        public void MissingPageFailsWithStatus(string path, int status)
+        {
+            DescribedSpan result = Check(m_BaseUrl + path) as DescribedSpan;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Error));
+            Assert.That(result.Message, Does.StartWith("Documentation link does not link to a valid web resource").And.Contain(status.ToString()));
+        }
+
+        /***************************************************/
+
+        [TestCase("unauthorized", 401)]
+        [TestCase("forbidden", 403)]
+        [TestCase("too-many-requests", 429)]
+        [Description("Checks that a site refusing the request is reported as a warning that says it refused, not as a dead link.")]
+        public void RefusedRequestIsAWarning(string path, int status)
+        {
+            DescribedSpan result = Check(m_BaseUrl + path) as DescribedSpan;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+            Assert.That(result.Message, Does.StartWith("Documentation link could not be verified: the site refused the request").And.Contain(status.ToString()));
+        }
+
+        /***************************************************/
+
+        [TestCase("bad-request", 400)]
+        [TestCase("server-error", 500)]
+        [TestCase("unavailable", 503)]
+        [Description("Checks that any other error status is reported as a warning that gives the status.")]
+        public void OtherErrorStatusIsAWarning(string path, int status)
+        {
+            DescribedSpan result = Check(m_BaseUrl + path) as DescribedSpan;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+            Assert.That(result.Message, Does.StartWith("Documentation link could not be verified: the site returned").And.Contain(status.ToString()));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a redirect ending on a successful page passes.")]
+        public void RedirectToOkPasses()
+        {
+            Assert.That(Check(m_BaseUrl + "redirect-ok"), Is.Null);
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a redirect loop is reported as a warning, because the link could not be verified.")]
+        public void RedirectLoopIsAWarning()
+        {
+            DescribedSpan result = Check(m_BaseUrl + "redirect-loop") as DescribedSpan;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a URL with a scheme other than HTTP or HTTPS fails as a dead link and says why.")]
+        public void NonHttpSchemeFailsWithReason()
+        {
+            DescribedSpan result = Check("ftp://example.com/") as DescribedSpan;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Error));
+            Assert.That(result.Message, Does.Contain("not an absolute http or https URL"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a request failing because the host name does not exist fails as a dead link, without needing a network.")]
+        public void HostNotFoundFails()
+        {
+            Exception exception = new HttpRequestException("No such host is known.", new SocketException((int)SocketError.HostNotFound));
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Query.DocumentationURLExceptionResult(exception, TimeSpan.FromSeconds(30));
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Error));
+            Assert.That(result.Message, Does.Contain("host name could not be found"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a temporary name resolution failure is a warning, because the host may exist.")]
+        public void TemporaryDnsFailureIsAWarning()
+        {
+            Exception exception = new HttpRequestException("This is usually a temporary error.", new SocketException((int)SocketError.TryAgain));
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Query.DocumentationURLExceptionResult(exception, TimeSpan.FromSeconds(30));
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a timeout is a warning that gives the time allowed.")]
+        public void TimeoutIsAWarning()
+        {
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Query.DocumentationURLExceptionResult(new TaskCanceledException(), TimeSpan.FromSeconds(30));
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+            Assert.That(result.Message, Does.Contain("did not answer within 30 seconds"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a TLS failure is a warning that names the cause.")]
+        public void TlsFailureIsAWarning()
+        {
+            Exception exception = new HttpRequestException("The SSL connection could not be established.", new AuthenticationException("The remote certificate is invalid."));
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Query.DocumentationURLExceptionResult(exception, TimeSpan.FromSeconds(30));
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+            Assert.That(result.Message, Does.Contain("AuthenticationException"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a fault other than a failed request still fails the check, as it did before warnings were introduced.")]
+        public void UnexpectedExceptionFails()
+        {
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Query.DocumentationURLExceptionResult(new InvalidOperationException("Unexpected."), TimeSpan.FromSeconds(30));
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Error));
+            Assert.That(result.Message, Does.Contain("InvalidOperationException"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a proxy refusing the request is a warning that gives the status, without saying the site refused it.")]
+        public void ProxyAuthenticationIsAWarning()
+        {
+            DescribedSpan result = BH.Engine.Test.CodeCompliance.Query.DocumentationURLStatusResult(HttpStatusCode.ProxyAuthenticationRequired, "Proxy Authentication Required");
+            Assert.That(result.Level, Is.EqualTo(TestStatus.Warning));
+            Assert.That(result.Message, Does.Contain("the site returned 407").And.Not.Contain("refused"));
+        }
+
+        /***************************************************/
+
+        [Test]
+        [Description("Checks that a success status gives no result.")]
+        public void SuccessStatusGivesNoResult()
+        {
+            Assert.That(BH.Engine.Test.CodeCompliance.Query.DocumentationURLStatusResult(HttpStatusCode.OK, "OK"), Is.Null);
+        }
+
+        /***************************************************/
         /***************************************************/
         /**** Private Methods                           ****/
         /***************************************************/
@@ -179,6 +331,36 @@ namespace BH.Test.Engine.CodeCompliance
                     case "/needs-user-agent":
                         m_LastUserAgent = userAgent;
                         context.Response.StatusCode = string.IsNullOrEmpty(userAgent) ? 403 : 200;
+                        break;
+                    case "/gone":
+                        context.Response.StatusCode = 410;
+                        break;
+                    case "/unauthorized":
+                        context.Response.StatusCode = 401;
+                        break;
+                    case "/forbidden":
+                        context.Response.StatusCode = 403;
+                        break;
+                    case "/too-many-requests":
+                        context.Response.StatusCode = 429;
+                        break;
+                    case "/bad-request":
+                        context.Response.StatusCode = 400;
+                        break;
+                    case "/server-error":
+                        context.Response.StatusCode = 500;
+                        break;
+                    case "/unavailable":
+                        context.Response.StatusCode = 503;
+                        break;
+                    case "/redirect-ok":
+                        context.Response.Redirect(m_BaseUrl + "ok");
+                        break;
+                    case "/redirect-missing":
+                        context.Response.Redirect(m_BaseUrl + "missing");
+                        break;
+                    case "/redirect-loop":
+                        context.Response.Redirect(m_BaseUrl + "redirect-loop");
                         break;
                     default:
                         context.Response.StatusCode = 404;
