@@ -87,4 +87,7 @@
     <ProjectReference Include="..\CodeCompliance_oM\CodeComplianceTest_oM.csproj" />
     <ProjectReference Include="..\Test_Engine\Test_Engine.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodeComplianceTest_Engine_Tests" />
+  </ItemGroup>
 </Project>

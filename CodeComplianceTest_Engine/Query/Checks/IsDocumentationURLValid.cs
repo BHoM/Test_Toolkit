@@ -32,7 +32,9 @@ using System.Threading.Tasks;
 
 using BH.oM.Test;
 
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 
 namespace BH.Engine.Test.CodeCompliance.Checks
 {
@@ -43,7 +45,8 @@ namespace BH.Engine.Test.CodeCompliance.Checks
         /***************************************************/
 
         [Description("Checks that the URL in a DocumentationURL attribute can be reached.\n" +
-            "Fails if the request cannot be made, or if the response is not a success status.")]
+            "Fails if the link is known to be wrong: 404 or 410, a host name that does not exist, or a URL that is not http or https.\n" +
+            "Reports a warning if the link could not be verified, for example because the site refused the request, returned another error or did not answer in time.")]
         [Message("Documentation link does not link to a valid web resource", "IsDocumentationURLValid")]
         [ErrorLevel(TestStatus.Error)]
         [Path(@"([a-zA-Z0-9]+)_(oM|Engine|Adapter)\\.*\.cs$")]
@@ -61,24 +64,91 @@ namespace BH.Engine.Test.CodeCompliance.Checks
 
             var url = node.ArgumentList.Arguments[0].ToString().Replace("\"", "");
 
-            try
+            DescribedSpan result = UrlResult(url);
+            if (result == null)
+                return null;
+
+            result.Start = node.Span.Start;
+            result.Length = node.Span.Length;
+            return result;
+        }
+
+        /***************************************************/
+        /**** Internal Methods                          ****/
+        /***************************************************/
+
+        //Fail only when the response shows the link is wrong. Anything else, including a site refusing automated requests, could not be verified and is a warning
+        internal static DescribedSpan UrlResult(HttpStatusCode statusCode, string reasonPhrase)
+        {
+            int code = (int)statusCode;
+            if (code >= 200 && code <= 299)
+                return null;
+
+            string status = $"{code} {reasonPhrase}".TrimEnd();
+
+            if (statusCode == HttpStatusCode.NotFound || statusCode == HttpStatusCode.Gone)
+                return Dead($"the server returned {status}");
+
+            if (code == 401 || code == 403 || code == 407 || code == 429 || code == 451)
+                return Unverified($"the site refused the request ({status})");
+
+            return Unverified($"the site returned {status}");
+        }
+
+        /***************************************************/
+
+        internal static DescribedSpan UrlResult(Exception exception, TimeSpan timeout)
+        {
+            if (exception is TaskCanceledException)
+                return Unverified($"the site did not answer within {timeout.TotalSeconds} seconds");
+
+            for (Exception inner = exception; inner != null; inner = inner.InnerException)
             {
-                using (HttpResponseMessage response = m_UrlClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
-                {
-                    if (!response.IsSuccessStatusCode)
-                        return node.Span.ToSpan();
-                }
-            }
-            catch
-            {
-                return node.Span.ToSpan();
+                SocketException socketException = inner as SocketException;
+                if (socketException != null && socketException.SocketErrorCode == SocketError.HostNotFound)
+                    return Dead("the host name could not be found");
             }
 
-            return null;
+            Exception cause = exception.InnerException ?? exception;
+            return Unverified($"the request failed ({cause.GetType().Name}: {cause.Message})");
         }
 
         /***************************************************/
         /**** Private Methods                           ****/
+        /***************************************************/
+
+        private static DescribedSpan UrlResult(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                return Dead("it is not an absolute http or https URL");
+
+            try
+            {
+                using (HttpResponseMessage response = m_UrlClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+                {
+                    return UrlResult(response.StatusCode, response.ReasonPhrase);
+                }
+            }
+            catch (Exception e)
+            {
+                return UrlResult(e, m_UrlClient.Timeout);
+            }
+        }
+
+        /***************************************************/
+
+        private static DescribedSpan Dead(string reason)
+        {
+            return new DescribedSpan { Message = $"Documentation link does not link to a valid web resource: {reason}", Level = TestStatus.Error };
+        }
+
+        /***************************************************/
+
+        private static DescribedSpan Unverified(string reason)
+        {
+            return new DescribedSpan { Message = $"Documentation link could not be verified: {reason}. Check it in a browser", Level = TestStatus.Warning };
+        }
+
         /***************************************************/
 
         private static HttpClient CreateUrlClient()

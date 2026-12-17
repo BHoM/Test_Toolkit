@@ -68,6 +68,17 @@ namespace BH.Engine.Test.CodeCompliance
                     string documentation = method.GetCustomAttribute<MessageAttribute>()?.DocumentationLink ?? "";
 
                     TestStatus errLevel = method.GetCustomAttribute<ErrorLevelAttribute>()?.Level ?? TestStatus.Error;
+
+                    DescribedSpan described = result as DescribedSpan;
+                    if (described != null)
+                    {
+                        if (!string.IsNullOrEmpty(described.Message))
+                            message = described.Message;
+
+                        if (described.Level.HasValue)
+                            errLevel = described.Level.Value;
+                    }
+
                     finalResult = finalResult.Merge(Create.TestResult(
                         errLevel == TestStatus.Error ? TestStatus.Error : TestStatus.Warning,
                         new List<Error> {
