@@ -36,6 +36,7 @@ using BH.oM.Test.CodeCompliance.Attributes;
 
 using BH.oM.Test;
 using BH.oM.Test.Results;
+using System.Collections.Concurrent;
 
 namespace BH.Engine.Test.CodeCompliance
 {
@@ -59,7 +60,7 @@ namespace BH.Engine.Test.CodeCompliance
                     method.GetCustomAttributes<ConditionAttribute>().All(condition => condition.IPasses(node)) &&
                     (checkType != null && method.GetCustomAttribute<ComplianceTypeAttribute>()?.ComplianceType == checkType))
             {
-                Func<object[], object> fn = method.ToFunc();
+                Func<object[], object> fn = m_MethodCache.GetOrAdd(method, m => m.ToFunc());
                 Span result = fn(new object[] { node }) as Span;
                 if (result != null)
                 {
@@ -90,6 +91,8 @@ namespace BH.Engine.Test.CodeCompliance
             }
             return finalResult;
         }
+
+        private static ConcurrentDictionary<MethodInfo, Func<object[], object>> m_MethodCache = new ConcurrentDictionary<MethodInfo, Func<object[], object>>();
     }
 }
 
