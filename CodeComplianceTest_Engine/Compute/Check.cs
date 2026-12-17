@@ -1,6 +1,6 @@
 /*
  * This file is part of the Buildings and Habitats object Model (BHoM)
- * Copyright (c) 2015 - 2026, the respective contributors. All rights reserved.
+ * Copyright (c) 2015 - 2027, the respective contributors. All rights reserved.
  *
  * Each contributor holds copyright over their respective contributions.
  * The project versioning (Git) records all such contribution source information.
@@ -36,6 +36,7 @@ using BH.oM.Test.CodeCompliance.Attributes;
 
 using BH.oM.Test;
 using BH.oM.Test.Results;
+using System.Collections.Concurrent;
 
 namespace BH.Engine.Test.CodeCompliance
 {
@@ -59,7 +60,7 @@ namespace BH.Engine.Test.CodeCompliance
                     method.GetCustomAttributes<ConditionAttribute>().All(condition => condition.IPasses(node)) &&
                     (checkType != null && method.GetCustomAttribute<ComplianceTypeAttribute>()?.ComplianceType == checkType))
             {
-                Func<object[], object> fn = method.ToFunc();
+                Func<object[], object> fn = m_MethodCache.GetOrAdd(method, m => m.ToFunc());
                 Span result = fn(new object[] { node }) as Span;
                 if (result != null)
                 {
@@ -67,6 +68,17 @@ namespace BH.Engine.Test.CodeCompliance
                     string documentation = method.GetCustomAttribute<MessageAttribute>()?.DocumentationLink ?? "";
 
                     TestStatus errLevel = method.GetCustomAttribute<ErrorLevelAttribute>()?.Level ?? TestStatus.Error;
+
+                    DescribedSpan described = result as DescribedSpan;
+                    if (described != null)
+                    {
+                        if (!string.IsNullOrEmpty(described.Message))
+                            message = described.Message;
+
+                        if (described.Level.HasValue)
+                            errLevel = described.Level.Value;
+                    }
+
                     finalResult = finalResult.Merge(Create.TestResult(
                         errLevel == TestStatus.Error ? TestStatus.Error : TestStatus.Warning,
                         new List<Error> {
@@ -90,8 +102,11 @@ namespace BH.Engine.Test.CodeCompliance
             }
             return finalResult;
         }
+
+        private static ConcurrentDictionary<MethodInfo, Func<object[], object>> m_MethodCache = new ConcurrentDictionary<MethodInfo, Func<object[], object>>();
     }
 }
+
 
 
 
