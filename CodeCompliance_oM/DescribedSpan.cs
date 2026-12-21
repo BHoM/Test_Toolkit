@@ -1,6 +1,6 @@
 /*
  * This file is part of the Buildings and Habitats object Model (BHoM)
- * Copyright (c) 2015 - 2026, the respective contributors. All rights reserved.
+ * Copyright (c) 2015 - 2027, the respective contributors. All rights reserved.
  *
  * Each contributor holds copyright over their respective contributions.
  * The project versioning (Git) records all such contribution source information.
@@ -20,47 +20,18 @@
  * along with this code. If not, see <https://www.gnu.org/licenses/lgpl-3.0.html>.      
  */
 
-using BH.oM.Test.CodeCompliance;
-using BH.oM.Test.CodeCompliance.Attributes;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using BH.oM.Test;
+using System.ComponentModel;
 
-namespace BH.Engine.Test.CodeCompliance.Checks
+namespace BH.oM.Test.CodeCompliance
 {
-    public static partial class Query
+    [Description("A Span returned by a compliance check that can also carry its own message and severity. When set, they replace the check's Message and ErrorLevel attributes for this result only.")]
+    public class DescribedSpan : Span
     {
+        [Description("Message for this result. When empty, the check's Message attribute is used.")]
+        public virtual string Message { get; set; } = "";
 
-        [Message("Modify methods should return void, or their return type should be different to the input type of their first parameter", "ModifyReturnsDifferentType")]
-        [Path(@"([a-zA-Z0-9]+)_Engine\\Modify\\.*\.cs$")]
-        [IsPublic()]
-        [ComplianceType("code")]
-        [ErrorLevel(TestStatus.Warning)]
-        public static Span ModifyReturnsDifferentType(this MethodDeclarationSyntax node)
-        {
-            if (node == null)
-                return null;
-
-            if (node.ReturnType.ToString().ToLower() == "void")
-                return null;
-
-            ParameterSyntax param = node.ParameterList.Parameters.FirstOrDefault();
-            if (param == null || param.Type.IsEquivalentTo(node.ReturnType))
-                return node.ReturnType.Span.ToSpan(); //The return type matches the input type which is not valid for Modify methods, they should be returning void instead
-
-            return null;
-        }
-
+        [Description("Severity for this result. When not set, the check's ErrorLevel attribute is used.")]
+        public virtual TestStatus? Level { get; set; } = null;
     }
 }
-
-
-
-
-
-
-

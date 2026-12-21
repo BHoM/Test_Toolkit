@@ -6,7 +6,7 @@
 	<Description>https://github.com/BHoM/Test_Toolkit</Description>
     <Copyright>Copyright � https://github.com/BHoM</Copyright>
     <AssemblyVersion>10.0.0.0</AssemblyVersion>
-    <FileVersion>10.0.0.0</FileVersion>
+    <FileVersion>10.1.0.0</FileVersion>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugType>embedded</DebugType>

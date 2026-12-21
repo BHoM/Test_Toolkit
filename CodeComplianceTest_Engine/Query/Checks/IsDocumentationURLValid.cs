@@ -1,6 +1,6 @@
 /*
  * This file is part of the Buildings and Habitats object Model (BHoM)
- * Copyright (c) 2015 - 2026, the respective contributors. All rights reserved.
+ * Copyright (c) 2015 - 2027, the respective contributors. All rights reserved.
  *
  * Each contributor holds copyright over their respective contributions.
  * The project versioning (Git) records all such contribution source information.
@@ -43,7 +43,8 @@ namespace BH.Engine.Test.CodeCompliance.Checks
         /***************************************************/
 
         [Description("Checks that the URL in a DocumentationURL attribute can be reached.\n" +
-            "Fails if the request cannot be made, or if the response is not a success status.")]
+            "Fails if the link is known to be wrong: 404 or 410, a host name that does not exist, or a URL that is not http or https.\n" +
+            "Reports a warning if the link could not be verified, for example because the site refused the request, returned another error or did not answer in time.")]
         [Message("Documentation link does not link to a valid web resource", "IsDocumentationURLValid")]
         [ErrorLevel(TestStatus.Error)]
         [Path(@"([a-zA-Z0-9]+)_(oM|Engine|Adapter)\\.*\.cs$")]
@@ -61,24 +62,37 @@ namespace BH.Engine.Test.CodeCompliance.Checks
 
             var url = node.ArgumentList.Arguments[0].ToString().Replace("\"", "");
 
-            try
-            {
-                using (HttpResponseMessage response = m_UrlClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
-                {
-                    if (!response.IsSuccessStatusCode)
-                        return node.Span.ToSpan();
-                }
-            }
-            catch
-            {
-                return node.Span.ToSpan();
-            }
+            DescribedSpan result = UrlResult(url);
+            if (result == null)
+                return null;
 
-            return null;
+            result.Start = node.Span.Start;
+            result.Length = node.Span.Length;
+            return result;
         }
 
         /***************************************************/
         /**** Private Methods                           ****/
+        /***************************************************/
+
+        private static DescribedSpan UrlResult(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                return new DescribedSpan { Message = "Documentation link does not link to a valid web resource: it is not an absolute http or https URL", Level = TestStatus.Error };
+
+            try
+            {
+                using (HttpResponseMessage response = m_UrlClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+                {
+                    return response.StatusCode.DocumentationURLStatusResult(response.ReasonPhrase);
+                }
+            }
+            catch (Exception e)
+            {
+                return e.DocumentationURLExceptionResult(m_UrlClient.Timeout);
+            }
+        }
+
         /***************************************************/
 
         private static HttpClient CreateUrlClient()
@@ -100,5 +114,6 @@ namespace BH.Engine.Test.CodeCompliance.Checks
         /***************************************************/
     }
 }
+
 
 

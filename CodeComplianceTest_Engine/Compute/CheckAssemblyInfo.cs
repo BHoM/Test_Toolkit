@@ -1,6 +1,6 @@
 /*
  * This file is part of the Buildings and Habitats object Model (BHoM)
- * Copyright (c) 2015 - 2026, the respective contributors. All rights reserved.
+ * Copyright (c) 2015 - 2027, the respective contributors. All rights reserved.
  *
  * Each contributor holds copyright over their respective contributions.
  * The project versioning (Git) records all such contribution source information.
@@ -45,7 +45,10 @@ namespace BH.Engine.Test.CodeCompliance
     {
         public static TestResult CheckAssemblyInfo(this string assemblyInfoPath, string assemblyDescriptionOrg)
         {
-            if (!assemblyInfoPath.EndsWith("AssemblyInfo.cs"))
+            if (string.IsNullOrWhiteSpace(assemblyInfoPath))
+                return Create.TestResult(TestStatus.Pass);
+
+            if (Path.GetFileName(assemblyInfoPath) != "AssemblyInfo.cs")
                 return Create.TestResult(TestStatus.Pass);
 
             if (!File.Exists(assemblyInfoPath))
@@ -124,6 +127,7 @@ namespace BH.Engine.Test.CodeCompliance
         }
     }
 }
+
 
 
 
